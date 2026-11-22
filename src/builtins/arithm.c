@@ -61,7 +61,7 @@ B add_c1(B t, B x) {
 
 #if SINGELI_SIMD
   #define STILE_BODY(FEXPR) { usz ia = IA(x); B r; retry:; \
-    void* rp = m_tyarrlc(&r, elWidth(xe), x, el2t(xe));    \
+    void* rp = m_tyarrlc(&r, elwByteLog(xe), x, el2t(xe)); \
     u64 got = simd_abs[xe-el_i8](rp, tyany_ptr(x), ia);    \
     if (LIKELY(got==ia)) { decG(x); return r; }            \
     tyarr_freeF(v(r));                                     \
@@ -72,7 +72,7 @@ B add_c1(B t, B x) {
   }
 #else
   #define STILE_EXPR(T, C) if(C) goto bad;  ((T*)rp)[i] = c>=0? c : -c;
-  #define STILE_BODY(FEXPR) LOOP_BODY(B r; void* rp = m_tyarrlc(&r, elWidth(xe), x, el2t(xe));, STILE_EXPR, bad: tyarr_freeF(v(r));)
+  #define STILE_BODY(FEXPR) LOOP_BODY(B r; void* rp = m_tyarrlc(&r, elwByteLog(xe), x, el2t(xe));, STILE_EXPR, bad: tyarr_freeF(v(r));)
 #endif
 
 #define FLOAT_BODY(FEXPR) { i64 ia = IA(x);                   \
