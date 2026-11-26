@@ -118,8 +118,12 @@ f←•ReBQN {Remap⇐{code⇐"2×"∾𝕩, map⇐⋈⟜(1⊸+) 0‿0∾↕≠�
 f←•ReBQN {Remap⇐{code⇐"2×"∾𝕩, map⇐⋈⟜(1⊸+) 0‿0∾↕≠𝕩}} ⋄ F "{⇐}{•ReBQN𝕗} ""123""" %% 492
 !"•ReBQN: Recursive remapping not supported" % f←•ReBQN {Remap⇐{code⇐"2×"∾𝕩, map⇐⋈⟜(1⊸+) 0‿0∾↕≠𝕩}} ⋄ F "{remap⇐{⇐}} {•ReBQN𝕗} ""123"""
 !"•ReBQN: Recursive remapping not supported" % f←•ReBQN {remap⇐{⇐}} ⋄ F "{remap⇐{⇐}} {•ReBQN𝕗} ""123"""
+f←•ReBQN {remap⇐{code⇐1↓1‿'2'   ⋄ map⇐⋈˜↕1}} ⋄ F "5" %% 2
+f←•ReBQN {remap⇐{code⇐1↓1∾"2+2" ⋄ map⇐⋈˜↕3}} ⋄ F "123" %% 4
 # TODO test stacktraces of the below, plus regular {⇐}{•ReBQN𝕗}"!0"
 !"Empty program" % f←•ReBQN {remap⇐{code⇐"" ⋄ map⇐⋈˜↕0}} ⋄ F "2+2"
+!"Empty program" % f←•ReBQN {remap⇐{code⇐↕0 ⋄ map⇐⋈˜↕0}} ⋄ F "2+2"
+!"Empty program" % f←•ReBQN {remap⇐{code⇐⟨⟩ ⋄ map⇐⋈˜↕0}} ⋄ F "2+2"
 !"Assertion error" % f←•ReBQN {remap⇐{code⇐"!0" ⋄ map⇐⋈˜0‿0}} ⋄ F ""
 !"Assertion error" % f←•ReBQN {remap⇐{map⇐⋈˜2⥊2}} ⋄ F "!0"
 !"Assertion error" % f←•ReBQN {remap⇐{code⇐"         !0",map⇐(≠code)⥊¨1‿3}} ⋄ F "abcde"

@@ -258,7 +258,8 @@ NOINLINE Block* bqn_comp(B source, HArr* state, B re, Scope* sc, u8 kind, bool l
     sourceMap = inc(ns_getC(map, "map"));
     code = ns_getC(map, "code");
     if (!q_N(code) && q_N(sourceMap)) thrM("REPL: Source map must be present in remap if code is set");
-    code = inc(q_N(code)? source : vfyStr(code, "REPL", "Remapped code"));
+    code = incG(q_N(code)? source : vfyStr(code, "REPL", "Remapped code"));
+    code = squeeze_chrOut(code);
     B args1 = ns_getC(map, "args");
     if (!q_N(args1)) {
       B* cargs = &COMPS_CREF(args);
