@@ -219,7 +219,7 @@ Depth2Inds select_depth2_parse_inds(ux wia, B w, B x) { // consumes w; checks th
     if (lastIA>0) {
       if (!elNum(ce)) { select_depth2_bad(w,x); thrM("𝕨⊏𝕩: Elements of compound 𝕨 must be arrays of numbers"); }
       
-      if (!getRange_fns[ce](tyany_ptr(c), bounds, lastIA) || bounds[0] < -(i64)xsh[i] || bounds[1] >= xsh[i]) {
+      if (!getRange_fns[ce](tyany_ptr(c), bounds, lastIA) || bounds[0] < -(i64)xsh[i] || bounds[1] >= (i64)xsh[i]) {
         select_depth2_bad(w,x);
         select_depth2_bad_inds(c, i, x);
       }
