@@ -357,7 +357,7 @@ B grade_bool(B x, usz xia, bool up) {
       r0+=b; r1++;                     \
     }
   B r;
-  u64* xp = bitany_ptr(x);
+  u64* xp = bitarr_ptr(x); // clearing out past the end bits is utilized
   u64 sum = bit_sum(xp, xia);
   u64 l0 = up? xia-sum : sum; // Length of first set of indices
   #if SINGELI
@@ -385,7 +385,7 @@ B grade_bool(B x, usz xia, bool up) {
     for (usz i=0; i<xia; i+=b) {
       vfor (usz j=0; j<BIT_N(b); j++) xp0[j] = ~xp1[j];
       usz b2 = IMIN(b, xia-i);
-      if (b2<b) { u64 q=b2%64; usz e=b2/64; u64 m=TAIL(u64,q); xp0[e]&=m; xp1[e]&=m; }
+      u64 q = b2%64; if (b2<b && q!=0) { usz e=b2/64; u64 m=TAIL(u64,q); xp0[e]&=m; xp1[e]&=m; }
       usz s0=bit_sum(xp0,b2); si_1slash32(xp0, i, rp0, b2, s0); rp0+=s0;
       usz s1=b2-s0;           si_1slash32(xp1, i, rp1, b2, s1); rp1+=s1;
       xp1+= b2/64;
