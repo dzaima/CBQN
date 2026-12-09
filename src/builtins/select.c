@@ -53,23 +53,25 @@
 //     Long cells: dedicated scalar loop for each type
 //   Otherwise, loop with mutable copy
 // Boolean indices:
-//   Short inds and short cells: Widen to i8
-//   Otherwise: bitsel call per cell
+//   Short inds and short cells: Widen to i8; [BITW-I8]
+//   Otherwise: bitsel call per cell; [BITW-BITSELS]
 //   SHOULD specialize wider input/output:
 //     AVX2 extract 16 bits from 128: vbroadcasti128+vpshufb+vpmullw
 //     AVX-512 extract 64 bits from 64: vpmultishiftqb/vpshufbitqmb
 //     potentially better options via transposing to allow a shuffle to reorder multiple rows
 // 1, 2, 4 or 8-byte data elements & short cells & short index list:
-//   Split indices to available native shuffle width (e.g. 2‿1⊸⊏˘ n‿5⥊i16 → 2‿3‿0‿1⊸⊏˘ n‿10⥊i8)
-//   Repeat indices if using ≤0.5x of shuffle width (e.g. 0‿0‿2⊸⊏˘ n‿3⥊i8 → 0‿0‿2‿3‿3‿5⊸⊏˘ n‿6⥊i8)
+//   Make as much use out of shuffles as possible; [CELLS-SHUF]
+//   Handle tail separately
+//   Split indices to available native shuffle width (e.g. 2‿1⊸⊏˘ n‿5⥊i16 → 2‿3‿0‿1⊸⊏˘ n‿10⥊i8); [INDS-WIDEN]
+//   Repeat indices if using ≤0.5x of shuffle width (e.g. 0‿0‿2⊸⊏˘ n‿3⥊i8 → 0‿0‿2‿3‿3‿5⊸⊏˘ n‿6⥊i8); [INDS-REP]
 //   SHOULD disregard actual cell width if index range is small
 //   COULD merge to wider elements if indices are in runs (e.g. 0‿1‿6‿7⊸⊏˘ n‿10⥊i16 → 0‿3⊸⊏˘ n‿5⥊i32)
 //   COULD split into multiple index blocks
 // 1-bit elements:
 //   ≤8 bit cells in argument and result:
-//     Widen cells to 8 bits, SIMD lookup table
+//     Widen cells to 8 bits, SIMD lookup table; [BITX-SHUF]
 //     SHOULD handle multidimensional cells by repeating indices, e.g. 0‿0‿2⊸⊏˘n‿3‿2⥊0
-//   Else, inds⊸⊏⌾⍉ or generic path depending on heuristic
+//   Else, inds⊸⊏⌾⍉ or generic path depending on heuristic [BITX-BASE]
 // Long inds / long cells:
 //   Direct call to select function per cell
 //     COULD have a more direct call that avoids overflow checking & wrapping
@@ -425,11 +427,9 @@ B select_c2(B t, B w, B x) {
   u8 xe = TI(x,elType);
   u8 we = TI(w,elType);
   
-  
   #if SINGELI_AVX2 || SINGELI_NEON
     #define CPUSEL(W, NEXT) /*assumes 3≤xl≤6*/ \
       if (RARE(!SIMD_SELECT(we, xl)(wp, xp, rp, wia, xn))) select_properError(w, x);
-    
   #else
     #define CASE(S, E)  case S: for (usz i=i0; i<i1; i++) ((E*)rp)[i] = ((E*)xp+off)[ip[i]]; break
     #define CASEW(S, E) case S: for (usz i=0; i<wia; i++) ((E*)rp)[i] = ((E*)xp)[WRAP_SELECT_ONE(wp[i], xn, "%i", wp[i])]; break
@@ -893,6 +893,7 @@ B select_rows_direct(B x, ux csz, ux cam, void* inds, ux indn, u8 ie) { // ⥊ (
   u8 xe = TI(x,elType);
   u8 lb = arrTypeWidthLog(TY(x));
   
+  // initialize xp for a type that the following code will know how to handle
   if (xe==el_B) {
     if (!B_IS_U64) goto generic_any;
     xp = (u8*) arr_bptr(x);
@@ -901,9 +902,9 @@ B select_rows_direct(B x, ux csz, ux cam, void* inds, ux indn, u8 ie) { // ⥊ (
     xp = tyany_ptr(x);
     if (xe == el_bit) {
       #if SINGELI_AVX2 || SINGELI_NEON
-        if (indn<=8 && csz<=8) goto bit_ok;
+        if (indn<=8 && csz<=8) goto bit_ok; // allow [BITX-SHUF] through
       #endif
-      if (HEURISTIC(csz<=128 ? indn<192 : indn*5 > csz)) {
+      if (HEURISTIC(csz<=128 ? indn<192 : indn*5 > csz)) { // [BITX-BASE]
         Arr* xs = TI(x,slice)(x, 0, IA(x));
         usz* xsh = arr_shAlloc(xs, 2);
         xsh[0] = cam; xsh[1] = csz;
@@ -922,14 +923,14 @@ B select_rows_direct(B x, ux csz, ux cam, void* inds, ux indn, u8 ie) { // ⥊ (
     }
   }
   
-  MAYBE_UNUSED bool fast;
+  MAYBE_UNUSED bool fast; // whether [CELLS-SHUF] is allowed
   ux xbump = csz<<lb;
   ux rbump = indn<<lb;
   i64 bounds[2];
   
-  if (ie==el_bit) {
+  if (ie==el_bit) { // handle all of bit indices, either directly or by widening to i8
     // TODO path for xe==el_bit + long indn
-    if (HEURISTIC_BOUNDED(csz>32 || indn>32 || indn>INDS_BUF_MAX, xe!=el_bit && (csz>8 || indn>8), indn<=32)) { // TODO properly tune
+    if (HEURISTIC_BOUNDED(csz>32 || indn>32 || indn>INDS_BUF_MAX, xe!=el_bit && (csz>8 || indn>8), indn<=32)) { // see [BITW-BITSELS]; TODO properly tune
       u8* rp = m_arrv_same(&r, &rbp, ria, x);
       for (ux i = 0; i < cam; i++) {
         bitselFns[lb](rp, inds, loadu_u64(xp), loadu_u64(xp + (1<<lb)), indn);
@@ -937,7 +938,7 @@ B select_rows_direct(B x, ux csz, ux cam, void* inds, ux indn, u8 ie) { // ⥊ (
         rp+= rbump;
       }
       goto decG_B_ret;
-    } else {
+    } else { // see [BITW-I8]
       assert(inds_buf != inds);
       COPY_TO_FROM(inds_buf, el_i8, inds, el_bit, indn);
       inds = inds_buf;
@@ -957,6 +958,7 @@ B select_rows_direct(B x, ux csz, ux cam, void* inds, ux indn, u8 ie) { // ⥊ (
   {
     fast = ie==el_i8;
     
+    // main bounds checking of indices, and making them non-negative for further `fast`-assuming code
     if (!getRange_fns[ie](inds, bounds, indn)) goto generic_int;
     if (bounds[1] >= (i64)csz) goto generic_int;
     if (bounds[0] < 0) {
@@ -975,8 +977,8 @@ B select_rows_direct(B x, ux csz, ux cam, void* inds, ux indn, u8 ie) { // ⥊ (
     assert(ie==el_i8 || csz>128);
     
     #if SINGELI_AVX2 || SINGELI_NEON
-      if (fast) {
-        generic_allowed = false;
+      if (fast) { // see [INDS-WIDEN]
+        generic_allowed = false; // we'll be writing incompatible data to inds
         ux sh = select_rows_widen[lb](inds, inds_buf, bounds[1], indn); // TODO null element in table for guaranteed-zero
         if (sh!=0) {
           SELECT_ROWS_PRINTF("widening indices by factor of %d:\n", 1<<sh);
@@ -988,10 +990,8 @@ B select_rows_direct(B x, ux csz, ux cam, void* inds, ux indn, u8 ie) { // ⥊ (
           SELECT_ROWS_PRINTF("  dst: lb=%d, ie=%d, csz=%zu, indn=%zu\n", lb, ie, csz, indn);
         }
       }
-    #endif
-    
-    #if SINGELI_AVX2 || SINGELI_NEON
-      if (xe==el_bit) {
+      
+      if (xe==el_bit) { // [BITX-SHUF] core
         assert(ie==el_i8 && csz<=8 && indn<=8 && csz>=2 && indn>=1);
         // TODO si_select_cells_bit_lt64 for indn==1
         static const u8 rep_lut[9] = {0,3,2,1,1,0,0,0,0};
@@ -1048,7 +1048,7 @@ B select_rows_direct(B x, ux csz, ux cam, void* inds, ux indn, u8 ie) { // ⥊ (
     #if SINGELI_AVX2 || SINGELI_NEON
     ux lnt = CLZC(csz-1); // ceil-log2 of number of elements in table
     
-    if (fast && lnt < select_rows_tab_h) {
+    if (fast && lnt < select_rows_tab_h) { // core [CELLS-SHUF]; assumes indices have been made non-negative
       u8 max_indn = select_rows_max_indn[lb];
       if (indn > max_indn) goto no_fast;
       u8 min_lnt = select_rows_min_logcsz[lb];
@@ -1057,7 +1057,7 @@ B select_rows_direct(B x, ux csz, ux cam, void* inds, ux indn, u8 ie) { // ⥊ (
       
       ux indn_real = indn;
       ux rep;
-      if (indn*2 <= max_indn) {
+      if (indn*2 <= max_indn) { // [INDS-REP]
         assert(max_indn<=32); // otherwise inds_buf hard-coded size may need to change
         rep = simd_repeat_inds(inds, inds_buf, indn, csz);
         indn_real = rep*indn;
@@ -1077,12 +1077,12 @@ B select_rows_direct(B x, ux csz, ux cam, void* inds, ux indn, u8 ie) { // ⥊ (
         
         SELECT_ROWS_PRINTF("rep: %zu; inds: %zu→%zu; csz: %zu→%zu - valid table\n", rep, indn, indn*rep, csz, csz*rep);
         inds = inds_buf;
-        
       } else {
         rep = 1;
         used_lnt = IMAX(lnt, min_lnt);
       }
       
+      // actual [CELLS-SHUF] invocation
       assert(indn*rep <= max_indn);
       AUTO fn = select_rows_tab[used_lnt*4 + lb];
       if (fn == null_fn) goto no_fast;
@@ -1094,10 +1094,10 @@ B select_rows_direct(B x, ux csz, ux cam, void* inds, ux indn, u8 ie) { // ⥊ (
         rp+= done * rbump;
         if (left*csz <= 127) {
           assert(indn*left <= indn_real);
-          bool ok = SIMD_SELECT(ie, lb+3)(inds, xp, rp, indn*left, I64_MAX); assert(ok);
+          bool ok = SIMD_SELECT(ie, lb+3)(inds, xp, rp, indn*left, I32_MAX); assert(ok);
         } else {
           slow_cam = left;
-          goto no_fast;
+          goto no_fast; // we did actually have fast, but use no_fast now as final cleanup
         }
       }
       
