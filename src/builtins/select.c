@@ -12,8 +12,9 @@
 //   SHOULD go a bit select path for small cells
 //   SHOULD reshape for 1=≠𝕩
 // Boolean 𝕩 (cell size = 1 bit):
-//   𝕨 larger than 𝕩: convert 𝕩 to i8, select, convert back
-//   Otherwise: select/shift bytes, reversed for fast writing
+//   128≥≠𝕩: shuffles
+//   AVX2 gather 8 elements at a time if available, making use of aligned 32-bit loads and movemask
+//   select/shift bytes, reversed for fast writing
 //     TRIED pext, doesn't seem faster (mask built with shifts anyway)
 // 𝕩 with cell sizes of 1, 2, 4, or 8 bytes:
 //   Small 𝕩 and i8 𝕨 with Singeli: use shuffles
@@ -87,6 +88,7 @@
 #include "builtins.h"
 
 #if SINGELI
+  static void select_too_large(void) { thrM("𝕨⊏𝕩: 𝕩 is too long"); }
   #define SINGELI_FILE select
   #include "utils/includeSingeli.h"
   typedef bool (*SimdSelectFn)(void* w0, void* x0, void* r0, u64 wl, u64 xl);
@@ -454,65 +456,55 @@ B select_c2(B t, B w, B x) {
         if (wt) TFREE(wt);                            \
       }
   #endif
-    
-  #if SINGELI_AVX2 || SINGELI_NEON
-    bool bool_use_simd = we==el_i8 && xl==0 && xia<=128;
-    
-    #define BOOL_SPECIAL(W) \
-      if (sizeof(W)==1 && bool_use_simd) { \
-        if (RARE(!simd_select_bool128(wp, xp, rp, wia, xn))) select_properError(w, x); \
-        goto setsh; \
-      }
-  #else
-    bool bool_use_simd = 0;
-    #define BOOL_SPECIAL(W)
-  #endif
   
-  if (!bool_use_simd && xe==el_bit && (csz&7)!=0 && HEURISTIC(xl==0? wia>=256 : wia>=4) && csz<128 && TI(w,arrD1)) {
-    // test widen/narrow on bitarr input
-    // ShArr* sh = RNK(x)==1? NULL : ptr_inc(shObj(x));
-    // B t = C2(select, w, widenBitArr(x, 1));
-    // B r = narrowWidenedBitArr(t, wr, xr-1, sh==NULL? &xn : sh->a+1);
-    // if (sh!=NULL) ptr_dec(sh);
-    // return r;
-    if (csz==1) {
-      if (wia/4>=xia) return taga(cpyBitArr(C2(select, w, taga(cpyI8Arr(x)))));
-    } else if (HEURISTIC(csz>64? wia/2>=xn : wia>=xn/2)) {
-      ShArr* sh = ptr_inc(shObj(x));
-      B t = C2(select, w, widenBitArr(x, 1));
-      B r = narrowWidenedBitArr(t, wr, xr-1, sh->a+1);
-      ptr_dec(sh);
-      return r;
+  if (xe==el_bit) {
+    if (xl==0) {
+      #if SINGELI
+        bool widen = slow_bit_select(we, xia) && wia/4>=xia && wia>=256 && TI(w,arrD1);
+      #else
+        bool widen = wia/16 >= xia; // else it'll end up in generic_l
+      #endif
+      if (widen) return taga(cpyBitArr(C2(select, w, taga(cpyI8Arr(x)))));
+    } else if ((csz&7)!=0 && HEURISTIC(wia>=4) && csz<128 && TI(w,arrD1)) {
+      // test widen/narrow on bitarr input
+      // ShArr* sh = RNK(x)==1? NULL : ptr_inc(shObj(x));
+      // B t = C2(select, w, widenBitArr(x, 1));
+      // B r = narrowWidenedBitArr(t, wr, xr-1, sh==NULL? &xn : sh->a+1);
+      // if (sh!=NULL) ptr_dec(sh);
+      // return r;
+      if (HEURISTIC(csz>64? wia/2>=xn : wia>=xn/2)) {
+        ShArr* sh = ptr_inc(shObj(x));
+        B t = C2(select, w, widenBitArr(x, 1));
+        B r = narrowWidenedBitArr(t, wr, xr-1, sh->a+1);
+        ptr_dec(sh);
+        return r;
+      }
     }
+    
+    #if SINGELI
+      if (xl==0 && we>=el_i8 && we<=el_i32) {
+        u64* rp; r = m_bitarrp(&rp, ria);
+        if (RARE(!select_bit[we-el_i8](tyany_ptr(w), bitany_ptr(x), rp, wia, xn))) select_properError(w, x);
+        goto setsh;
+      }
+    #endif
   }
   
   
-  #define TYPE(W, NEXT) { W* wp = W##any_ptr(w);      \
-    if (xl==0) { u64* xp=bitany_ptr(x);               \
-      u64* rp; r = m_bitarrp(&rp, ria);               \
-      BOOL_SPECIAL(W)                                 \
-      u64 b=0;                                        \
-      for (usz i = wia; ; ) {                         \
-        i--;                                          \
-        usz n = WRAP(wp[i], xn, select_properError(w, x)); \
-        b = 2*b + ((((u8*)xp)[n/8] >> (n%8)) & 1);    \
-        if (i%64 == 0) { rp[i/64]=b; if (!i) break; } \
-      }                                               \
-      goto setsh;                                     \
-    }                                                 \
-    if (xe!=el_B) {                                   \
-      if (xl<3 || xl==7) goto generic_l;              \
+  #define TYPE(W, NEXT) { W* wp = W##any_ptr(w);  \
+    if (xe!=el_B) {                               \
+      if (xl<3 || xl==7) goto generic_l;          \
       void* rp = m_tyarrlp(&r, xl-3, ria, arrNewType(TY(x))); \
-      void* xp = tyany_ptr(x);                        \
-      CPUSEL(W, NEXT)                                 \
-      goto setsh;                                     \
-    }                                                 \
-    if (xl!=6) goto generic_l;                        \
-    M_HARR(ra, wia); B* xp = arr_bptr(x);             \
-    SLOWIF(xp==NULL) SLOW2("𝕨⊏𝕩", w, x);              \
+      void* xp = tyany_ptr(x);                    \
+      CPUSEL(W, NEXT)                             \
+      goto setsh;                                 \
+    }                                             \
+    if (xl!=6) goto generic_l;                    \
+    M_HARR(ra, wia); B* xp = arr_bptr(x);         \
+    SLOWIF(xp==NULL) SLOW2("𝕨⊏𝕩", w, x);          \
     if (xp!=NULL) { for (usz i=0; i<wia; i++) HARR_ADD(ra, i, inc(xp[WRAP_SELECT_ONE(wp[i], xia, "%i", wp[i])])); } \
     else { SGet(x); for (usz i=0; i<wia; i++) HARR_ADD(ra, i, Get(x, WRAP_SELECT_ONE(wp[i], xia, "%i", wp[i]) )); } \
-    r = a(withFill(HARR_FV(ra), xf)); goto setsh;     \
+    r = a(withFill(HARR_FV(ra), xf)); goto setsh; \
   }
   
   retry:
