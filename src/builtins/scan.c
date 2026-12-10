@@ -62,6 +62,7 @@
 static u64 vg_rand(u64 x) { return x; }
 #endif
 
+B shape_c1(B, B);
 B slash_c1(B, B);
 B shape_c2(B, B, B);
 B fne_c1(B, B);
@@ -99,7 +100,7 @@ B scan_ne(B x, u64 p, u64 ia) { // consumes x
 }
 B scan_eq(B x, u64 ia) { // consumes x
   B r = scan_ne(x, 0, ia);
-  u64* rp = bitany_ptr(r);
+  u64* rp = bitarr_ptr(r);
   for (usz i = 0; i < BIT_N(ia); i++) rp[i] ^= 0xAAAAAAAAAAAAAAAA;
   return r;
 }
@@ -126,18 +127,18 @@ B scan_add_bool(B x, u64 ia) { // consumes x
   B r;
   u8 re = xs<=I8_MAX? el_i8 : xs<=I16_MAX? el_i16 : xs<=I32_MAX? el_i32 : el_f64;
   if (xs < ia/128) {
+    void* rp = m_tyarrc(&r, elWidth(re), x, el2t(re));
+    if (RARE(RNK(x)>1)) x = C1(shape, x);
     B ones = C1(slash, x);
-    MAKE_MUT_INIT(r0, ia, re); MUTG_INIT(r0);
-    SGetU(ones)
     usz ri = 0;
-    for (usz i = 0; i < xs; i++) {
-      usz e = o2s(GetU(ones, i));
-      mut_fillG(r0, ri, m_usz(i), e-ri);
+    FillRangeFn fill = FILL_GET(re); SGetU(ones)
+    for (ux i = 0; i < xs; i++) {
+      usz e = o2sG(GetU(ones, i));
+      fill(rp, ri, m_usz(i), e-ri);
       ri = e;
     }
-    if (ri<ia) mut_fillG(r0, ri, m_usz(xs), ia-ri);
+    if (ri<ia) fill(rp, ri, m_usz(xs), ia-ri);
     decG(ones);
-    r = mut_fv(r0);
   } else {
     void* rp = m_tyarrc(&r, elWidth(re), x, el2t(re));
     #define SUM_BITWISE(T) { T c=0; for (usz i=0; i<ia; i++) { c+= bitp_get(xp,i); ((T*)rp)[i]=c; } }
