@@ -566,54 +566,48 @@ extern GLOBAL B rt_slash;
 B slash_c1(B t, B x) {
   if (RARE(isAtm(x)) || RARE(RNK(x)!=1)) thrF("/𝕩: 𝕩 must have rank 1 (%H ≡ ≢𝕩)", x);
   u64 s = usum(x);
-  if (s>=USZ_MAX) thrOOM();
+  if (s>=USZ_MAX) thrOOM(); // guarantees that all elements of 𝕩 are in-usz-range
   if (s==0) { decG(x); return emptyIVec(); }
   usz xia = IA(x);
   B r;
   u8 xe = TI(x,elType);
   if (xe!=el_bit && s<=xia) x = squeeze_numTry(x, &xe, SQ_NUM);
+  #define BASIC_IND(RE, IDX, INIT, GET) \
+  RE* rp; r = m_##RE##arrv(&rp, s); INIT   \
+  for (ux i = 0; i < xia; i++) {           \
+    IDX c = GET;                           \
+    for (IDX j = 0; j < c; j++) *rp++ = i; \
+  }
   if (xe==el_bit) {
     r = where(x, xia, s);
-  } else if (RARE(xia > (usz)I32_MAX+1)) {
-    SGetU(x)
-    f64* rp; r = m_f64arrv(&rp, s); usz ri = 0;
-    for (usz i = 0; i < xia; i++) {
-      usz c = o2s(GetU(x, i));
-      for (usz j = 0; j < c; j++) rp[ri++] = i;
-    }
-  } else if (RARE(xe > el_i32)) {
-    i32* rp; r = m_i32arrv(&rp, s);
-    SLOW1("/𝕩", x);
-    SGetU(x)
-    for (u64 i = 0; i < xia; i++) {
-      usz c = o2s(GetU(x, i));
-      for (u64 j = 0; j < c; j++) *rp++ = i;
-    }
+  } else if (MAY_T(RARE(xia > (usz)I32_MAX+1))) {
+    BASIC_IND(f64, ux, SGetU(x), o2sG(GetU(x,i)));
+    if (rp[-1] <= I32_MAX) goto squeeze; // in case of many trailing zeroes in input
+  } else if (MAY_T(RARE(xe > el_i32))) {
+    BASIC_IND(i32, ux, SGetU(x), o2sG(GetU(x,i)));
+    goto squeeze;
   } else {
     #if SINGELI
     if (s/32 <= xia) { // Sparse case: type of x matters
       i32* rp; r = m_i32arrv(&rp, s);
       si_indices_scan_i32[elwByteLog(xe)](tyany_ptr(x), rp, s);
+      goto squeeze;
     } else
     #endif
     { // Dense case: only result type matters
-      #define DENSE_IND(T) \
-        T* rp; r = m_##T##arrv(&rp, s);          \
-        for (u64 i = 0; i < xia; i++) {          \
-          i32 c = xp[i];                         \
-          for (i32 j = 0; j < c; j++) *rp++ = i; \
-        }
       if (xe < el_i32) x = taga(cpyI32Arr(x));
       i32* xp = i32any_ptr(x);
       while (xia>0 && !xp[xia-1]) xia--;
-      if      (xia <=   128) { DENSE_IND(i8 ); }
-      else if (xia <= 32768) { DENSE_IND(i16); }
-      else                   { DENSE_IND(i32); }
+      if      (xia <=   128) { BASIC_IND(i8 , i32, , xp[i]); }
+      else if (xia <= 32768) { BASIC_IND(i16, i32, , xp[i]); }
+      else                   { BASIC_IND(i32, i32, , xp[i]); }
       #undef DENSE_IND
     }
   }
-  decG(x);
-  return r;
+  #undef BASIC_IND
+  dec_ret: decG(x);
+  return FL_SET(r, fl_asc);
+  squeeze: r = squeeze_numOut(FL_SET(r, fl_asc)); goto dec_ret; // r is el_i32, squeeze will figure out the optimal type in O(1)
 }
 
 B slash_c2(B t, B w, B x) {
