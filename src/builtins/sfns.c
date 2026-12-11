@@ -299,7 +299,7 @@ NOINLINE B shape_c2_listw(B t, B w, B x) { // not necessarily list w, but expect
     usz item;
     bool fill = false;
     if (unkID == n_atop) {
-      if (mod!=0) thrF("𝕨⥊𝕩: Shape must be exact when reshaping with ∘ (%H ≡ ≢𝕩, %s is the product of non-computed axis)", x, nia);
+      if (mod!=0) thrF("𝕨⥊𝕩: Shape must be exact when reshaping with ∘ (%H ≡ ≢𝕩, %s is the product of non-computed axes)", x, nia);
       item = div;
     } else if (unkID == n_floor) {
       item = div;
