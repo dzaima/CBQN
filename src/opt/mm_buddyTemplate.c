@@ -65,6 +65,7 @@ static NOINLINE void* BN(allocateMore)(ux bucket, u8 type, ux from, ux to) {
   #if !HAS_MMAP
     u8* mem = calloc(reqsz, 1);
     if (cfg_memLog) fprintf(stderr, "\n");
+    if (mem==NULL) thrOOM();
   #else
     u8* mem = MMAP(reqsz);
     if (cfg_memLog) fprintf(stderr, ": %s\n", mem==MAP_FAILED? "failed" : "success");
