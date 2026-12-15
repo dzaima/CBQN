@@ -58,7 +58,7 @@ static unsigned int __stdcall winThreadRead(void* arg0) {
   return dwResult;
 }
 
-static DWORD winCmd(WCHAR* arg,
+static DWORD winCmd(WCHAR* cmdLine,
   u64 iLen, char* iBuf,
   DWORD* code,
   u64* oLen, char** oBuf,
@@ -96,7 +96,7 @@ static DWORD winCmd(WCHAR* arg,
   ZeroMemory(&pi, sizeof(PROCESS_INFORMATION));
 
   // Create the child process
-  BOOL bSuccess = CreateProcessW(NULL, arg, NULL, NULL, TRUE, 0, NULL, NULL, &si, &pi);
+  BOOL bSuccess = CreateProcessW(NULL, cmdLine, NULL, NULL, TRUE, 0, NULL, NULL, &si, &pi);
   if (!bSuccess) { return GetLastError(); }
 
   // Close the unneeded handles
@@ -158,4 +158,13 @@ error:
   CloseHandle(pi.hThread);
 
   return dwResult;
+}
+
+// helper functions
+
+static bool winWstrHasNull(const WCHAR* str, u64 len) {
+  for (u64 i = 0; i < len; ++i) {
+    if (str[i] == L'\0') return true;
+  }
+  return false;
 }
