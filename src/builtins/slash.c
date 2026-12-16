@@ -235,9 +235,10 @@ static B compress_grouped(u64* wp, B x, usz wia, usz wsum, u8 xt) { // expected 
   return r;
 }
 
-static B where(B x, usz xia, u64 s) {
+B bit_indices(u64* xp, usz xia, ux s) { // s must be the sum of the input, and must be < USZ_MAX
+  assert(s < USZ_MAX);
+  debug_assert(s == bit_sum(xp, xia));
   B r;
-  u64* xp = bitany_ptr(x);
   usz q=xia%64; if (q) xp[xia/64] &= TAIL(u64,q);
   if (xia <= 128) {
     #if SINGELI
@@ -579,7 +580,7 @@ B slash_c1(B t, B x) {
     for (IDX j = 0; j < c; j++) *rp++ = i; \
   }
   if (xe==el_bit) {
-    r = where(x, xia, s);
+    r = bit_indices(bitany_ptr(x), xia, s);
   } else if (MAY_T(RARE(xia > (usz)I32_MAX+1))) {
     BASIC_IND(f64, ux, SGetU(x), o2sG(GetU(x,i)));
     if (rp[-1] <= I32_MAX) goto squeeze; // in case of many trailing zeroes in input

@@ -579,7 +579,8 @@ B rand_deal_c2(B t, B w, B x) {
 
 B ud_c1(B t, B x);
 B slash_c1(B t, B x);
-extern void filter_ne_i32(i32* dst, i32* src, usz len, usz sum, i32 val); // slash.c
+void filter_ne_i32(i32* dst, i32* src, usz len, usz sum, i32 val); // slash.c
+B bit_indices(u64* xp, usz xia, ux s); // slash.c
 
 B rand_subset_c2(B t, B w, B x) {
   i32 wi = o2i(w);
@@ -605,7 +606,8 @@ B rand_subset_c2(B t, B w, B x) {
     }
     s = taga(cpyBitArr(s));
     if (invert) s = bit_negate(s);
-    r = C1(slash, s);
+    r = bit_indices(bitarr_ptr(s), xi, wi);
+    decG(s);
   } else {
     // Sorted "hash" set
     u64 sh = 0;

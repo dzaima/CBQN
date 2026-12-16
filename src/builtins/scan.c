@@ -120,6 +120,7 @@ static B scan_and(B x, u64 ia) { // consumes x
   decG(x); return FL_SET(r, fl_dsc|fl_squoze);
 }
 
+B bit_indices(u64* xp, usz xia, ux s); // slash.c
 B scan_add_bool(B x, u64 ia) { // consumes x
   u64* xp = bitany_ptr(x);
   u64 xs = bit_sum(xp, ia);
@@ -128,8 +129,7 @@ B scan_add_bool(B x, u64 ia) { // consumes x
   u8 re = xs<=I8_MAX? el_i8 : xs<=I16_MAX? el_i16 : xs<=I32_MAX? el_i32 : el_f64;
   if (xs < ia/128) {
     void* rp = m_tyarrc(&r, elWidth(re), x, el2t(re));
-    if (RARE(RNK(x)>1)) x = C1(shape, x);
-    B ones = C1(slash, x);
+    B ones = bit_indices(xp, ia, xs);
     usz ri = 0;
     FillRangeFn fill = FILL_GET(re); SGetU(ones)
     for (ux i = 0; i < xs; i++) {
@@ -154,8 +154,8 @@ B scan_add_bool(B x, u64 ia) { // consumes x
     #undef CASE
     #undef SUM
     #undef SUM_BITWISE
-    decG(x);
   }
+  decG(x);
   return FL_SET(r, fl_asc|fl_squoze);
 }
 
