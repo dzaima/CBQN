@@ -96,6 +96,9 @@ f←•ReBQN{primitives⇐⋈'÷'‿- ⋄ system⇐⟨"foo"‿⋈, "oldbqn"‿�
 f←•ReBQN{primitives⇐⋈'÷'‿- ⋄ system⇐⟨"primitives", "foo"‿⋈, "bqn", "listsys"⟩} ⋄ F"•primitives‿•listsys" %% ⟨⟨'÷'‿-⟩ ⋄ ⟨"primitives","foo","bqn","listsys"⟩⟩
 f←•ReBQN{system⇐⟨"e1"⋈↕0, "e2"⋈"", "e3"⋈0⥊<"hi"⟩ ⋄ primitives⇐⟨'+',(<"")⊸∾⟩‿⟨'-',(<↕0)⊸∾⟩} ⋄ (⊑1↑⊢)¨ F "+-•e2‿•e1‿•e3" %% ⟨' ', 0, ' ', 0, "  "⟩
 a←b←0 ⋄ f←•ReBQN{primitives⇐⟨'¨'‿{a+↩1⋄𝕗},'∘'‿{b+↩1⋄𝕘},'⊢'‿⊢⟩} ⋄ g←F "{⊢∘⊢𝕨 ⋄ ⊢¨𝕩}" ⋄ G¨˜ ↕10 ⋄ a‿b %% 10‿10
+!"•ReBQN: 𝕩.system contained duplicate names" % •ReBQN{system⇐"type"‿"show"‿"type"}
+!"•ReBQN: 𝕩.system contained duplicate names" % •ReBQN{system⇐⟨"type", "show", "type"‿⊢⟩}
+!"•ReBQN: 𝕩.system contained duplicate names" % •ReBQN{system⇐⟨"show", "type"‿⊢, "type"‿⊢, "out"⟩}
 
 # •ReBQN remap
 !"REPL: Result of •ReBQN remap must be a namespace" % f←•ReBQN {Remap⇐{𝕊: 0}} ⋄ F "2+2"

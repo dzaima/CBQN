@@ -412,6 +412,9 @@ void init_comp(B* new_re, B* prev_re, B prim, B sys, B remap) {
         HARR_ADD(nvs, i, nv);
       }
       B nnsA = HARR_FV(nns);
+      B nnsDedup = C1(find, incG(nnsA));
+      if (IA(nnsDedup) != ia) thrM("•ReBQN: 𝕩.system contained duplicate names");
+      decG(nnsDedup);
       
       // system value inheriting
       B inhNs = C2(slash, incG(inhA), incG(nnsA));
