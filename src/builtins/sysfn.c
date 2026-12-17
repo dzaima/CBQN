@@ -1013,7 +1013,8 @@ void shClose(int fd) { if (close(fd)) fatal("bad file descriptor close"); }
 // #define shDbg(...) printf(__VA_ARGS__); fflush(stdout)
 #define shDbg(...)
 
-static i32 sh_core(bool raw, B x, usz xia, B inObj, u64 iLen, B* s_outp, B* s_errp) {
+static i32 sh_core(bool raw, bool verbatim, B x, usz xia, B inObj, u64 iLen, B* s_outp, B* s_errp) {
+  (void)verbatim;
   // allocate args
   TALLOC(char*, argv, xia+1);
   SGetU(x)
@@ -1138,42 +1139,66 @@ static i32 sh_core(bool raw, B x, usz xia, B inObj, u64 iLen, B* s_outp, B* s_er
 #include "windows/utf16.h"
 #include "windows/sh.h"
 
-static i32 sh_core(bool raw, B x, usz xia, B inObj, u64 iLen, B* s_outp, B* s_errp) {
-  // allocate args
-  TSALLOC(WCHAR, arg, 8);
+static i32 sh_core(bool raw, bool verbatim, B x, usz xia, B inObj, u64 iLen, B* s_outp, B* s_errp) {
+  // prepare command line
+  if (verbatim && xia!=2) thrM("•SH: 𝕩 must be ⟨program, argString⟩ in verbatim mode");
+  TSALLOC(WCHAR, cmdLine, 8);
   SGetU(x)
   for (u64 i = 0; i < xia; i++) {
     B c = GetU(x, i);
-    if (isAtm(c) || RNK(c)!=1) thrM("•SH: 𝕩 must be a list of strings");
-    u64 len = utf16lenB(c);
-    TALLOC(WCHAR, wstr, len+1);
-    toUTF16(c, wstr);
-    wstr[len] = 0;
+    if (isAtm(c) || RNK(c)!=1) { TSFREE(cmdLine); thrM("•SH: 𝕩 must be a list of strings"); }
+    u64 argLen = utf16lenB(c);
+    TALLOC(WCHAR, arg, argLen+1);
+    toUTF16(c, arg);
+    arg[argLen] = 0;
 
-    // https://learn.microsoft.com/en-gb/archive/blogs/twistylittlepassagesallalike/everyone-quotes-command-line-arguments-the-wrong-way
-    u64 backslashes = 0;
-    bool quote = len==0 || NULL!=wcspbrk(wstr, L" \t\n\v\"");
-    if (quote) { TSADD(arg, L'\"'); }
-    for (u64 j = 0; j < len; ++j) {
-      WCHAR x = wstr[j];
-      if (x==L'\\') {
-        backslashes += 1;
+    if (i == 0) {
+      // the program name
+      if (argLen==0) { TSFREE(cmdLine); TFREE(arg); thrM("•SH: Program name must not be empty"); }
+      if (NULL!=wcschr(arg, L'\"')) { TSFREE(cmdLine); TFREE(arg); thrM("•SH: Program name must not contain quotes"); }
+      if (arg[argLen-1] == L'\\') { TSFREE(cmdLine); TFREE(arg); thrM("•SH: Program name must not end with a backslash"); }
+    
+      TSADD(cmdLine, L'\"');
+      TSADDA(cmdLine, arg, argLen);
+      TSADD(cmdLine, L'\"');
+    } else {
+      TSADD(cmdLine, L' ');
+
+      if (verbatim) {
+        TSADDA(cmdLine, arg, argLen);
       } else {
-        if (x==L'\"') {
-          for (u64 k = 0; k < 1+backslashes; ++k) { TSADD(arg, L'\\'); }
+        // https://learn.microsoft.com/en-gb/archive/blogs/twistylittlepassagesallalike/everyone-quotes-command-line-arguments-the-wrong-way
+        u64 backslashes = 0;
+        // quote if empty string, or contains whitespace or quotes
+        bool quote = argLen==0 || NULL!=wcspbrk(arg, L" \t\n\v\"");
+        if (quote) { TSADD(cmdLine, L'\"'); }
+        for (u64 j = 0; j < argLen; ++j) {
+          WCHAR x = arg[j];
+          if (x==L'\\') {
+            // count consecutive backslashes
+            backslashes += 1;
+          } else {
+            if (x==L'\"') {
+              // every backslash before a quote needs to be escaped
+              for (u64 k = 0; k < backslashes; ++k) { TSADD(cmdLine, L'\\'); }
+              TSADD(cmdLine, L'\\'); // escape quote
+            }
+            backslashes = 0;
+          }
+          TSADD(cmdLine, x);
         }
-        backslashes = 0;
+        if (quote) {
+          // escape trailing backslashes before the closing quote
+          for (u64 k = 0; k < backslashes; ++k) { TSADD(cmdLine, L'\\'); }
+          TSADD(cmdLine, L'\"');
+        }
       }
-      TSADD(arg, x);
-    }
-    if (quote) {
-      for (u64 k = 0; k < backslashes; ++k) { TSADD(arg, L'\\'); }
-      TSADD(arg, L'\"');
     }
 
-    TSADD(arg, (xia==i+1)? L'\0' : L' ');
-    TFREE(wstr);
+    TFREE(arg);
   }
+  if (winWstrHasNull(cmdLine, TSSIZE(cmdLine))) { TSFREE(cmdLine); thrM("•SH: 𝕩 must not contain null characters"); }
+  TSADD(cmdLine, L'\0');
 
   // allocate stdin
   char* iBuf;
@@ -1192,9 +1217,9 @@ static i32 sh_core(bool raw, B x, usz xia, B inObj, u64 iLen, B* s_outp, B* s_er
   DWORD code = -1;
   u64 oLen = 0; char* oBuf;
   u64 eLen = 0; char* eBuf;
-  DWORD dwResult = winCmd(arg, iLen, iBuf, &code, &oLen, &oBuf, &eLen, &eBuf);
+  DWORD dwResult = winCmd(cmdLine, iLen, iBuf, &code, &oLen, &oBuf, &eLen, &eBuf);
   if (iLen>0) { if (raw) free_chars(iBufRaw); else TFREE(iBuf); }  // FREE_INPUT
-  TSFREE(arg);
+  TSFREE(cmdLine);
   if (dwResult != ERROR_SUCCESS) {
     thrF("•SH: Failed to run command: %S", winErrorEx(dwResult));
   }
@@ -1223,12 +1248,17 @@ static i32 sh_core(bool raw, B x, usz xia, B inObj, u64 iLen, B* s_outp, B* s_er
     // parse options
     B inObj = bi_N;
     bool raw = false;
+    bool verbatim = false; // for windows
     if (!q_N(w)) {
       if (!isNsp(w)) thrM("•SH: 𝕨 must be a namespace");
       inObj = ns_getC(w, "stdin");
       if (!q_N(inObj) && !isArr(inObj)) thrM("•SH: Invalid stdin value");
       B rawObj = ns_getC(w, "raw");
       if (!q_N(rawObj)) raw = o2b(rawObj);
+      #ifdef _WIN32
+      B verbatimObj = ns_getC(w, "verbatim");
+      if (!q_N(verbatimObj)) verbatim = o2b(verbatimObj);
+      #endif
     }
     u64 iLen = q_N(inObj)? 0 : (raw? IA(inObj) : utf8lenB(inObj));
     
@@ -1237,7 +1267,7 @@ static i32 sh_core(bool raw, B x, usz xia, B inObj, u64 iLen, B* s_outp, B* s_er
     if (xia==0) thrM("•SH: 𝕩 must have at least one item");
     
     B s_out, s_err;
-    i32 code = sh_core(raw, x, xia, inObj, iLen, &s_out, &s_err);
+    i32 code = sh_core(raw, verbatim, x, xia, inObj, iLen, &s_out, &s_err);
     
     dec(w); decG(x);
     B s_outObj; B s_outRaw = toC8Any(s_out);
