@@ -452,6 +452,7 @@ static B recPick(B w, B x) { // doesn't consume
     case el_B: {
       if (ia==0) {
         if (xr!=0) thrM("𝕨⊑𝕩: 𝕩 must be a unit if 𝕨 contains an empty array");
+        if (RNK(w)!=1) goto wrr;
         return IGet(x,0);
       }
       SGetU(w)

@@ -608,7 +608,7 @@ B slash_c1(B t, B x) {
   #undef BASIC_IND
   dec_ret: decG(x);
   return FL_SET(r, fl_asc);
-  squeeze: r = squeeze_numOut(FL_SET(r, fl_asc)); goto dec_ret; // r is el_i32, squeeze will figure out the optimal type in O(1)
+  squeeze: r = squeeze_numOut(FL_SET(r, fl_asc)); goto dec_ret; // for el_i32, squeeze will figure out the optimal type in O(1)
 }
 
 B slash_c2(B t, B w, B x) {

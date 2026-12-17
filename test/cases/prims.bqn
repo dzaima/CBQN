@@ -268,6 +268,9 @@ a←↕2 ⋄ ! "e" ≡ (↕10){b←a‿a‿a‿a‿a‿a‿a‿a‿a‿a ⋄ �
 !"𝕨⊑𝕩: Leaf arrays in 𝕨 must have rank 1 (element: (<2))" % (<2)⊑↕3
 !"𝕨⊑𝕩: Leaf arrays in 𝕨 must have rank 1 (element: (<1))" % (<1)⊑"foo"‿"bar"‿"baz"
 %USE eqvar ⋄ 1‿2 ⊑_eqvar ↕5‿5 %% 1‿2
+!"𝕨⊑𝕩: Leaf arrays in 𝕨 must have rank 1 (element: (1‿0⥊⟨⟩))" % %USE evar ⋄ ⊑⟜123 _evar ≍↕0
+!"𝕨⊑𝕩: Leaf arrays in 𝕨 must have rank 1 (element: (1‿0⥊⟨⟩))" % %USE evar ⋄ (≍"") ⊑_evar <1
+!"𝕨⊑𝕩: Leaf arrays in 𝕨 must have rank 1 (element: (0‿1⥊⟨⟩))" % %USE evar ⋄ (≍˘↕0) ⊑_evar <"ab"‿"cde"
 
 # >𝕩
 !">𝕩: Result rank too large (200 ≡ =𝕩, 205 ≡ =⊑𝕩)" % > (200⥊1)⥊<(205⥊1)⥊1
