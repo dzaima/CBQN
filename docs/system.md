@@ -214,7 +214,7 @@ Accepted fields:
 
 - `stdin⇐"abcd"` passes in stdin to the program; by default, it will be UTF-8 encoded.
 - `raw⇐1` will make stdout/stderr return raw bytes (represented as characters with codepoints 0 to 255), and, if given, interpret stdin as such too.
-- `verbatim⇐1` (only for Windows, ignored elsewhere) skips argument quoting. See below.
+- `verbatim⇐1` (only for Windows, ignored elsewhere) skips argument quoting. `𝕩` must be `⟨program, argString⟩`. See below.
 
 ```bqn
    ¯1↓1⊑{stdin⇐@+20‿100‿200‿250,raw⇐1} •SH ⟨"xxd"⟩
@@ -227,4 +227,4 @@ These `•SH` extensions may change in the future if a different interface is st
 
 ## `•SH` on Windows
 
-`CreateProcessW()` on Windows uses a single string as the command line. By default, `•SH` applies conventional argument quoting to `𝕩`. With `verbatim⇐1`, items after the first are joined by spaces as-is, for programs that read the command line differently (e.g. `cmd.exe`). The first item (the program name) is always quoted.
+`CreateProcessW()` on Windows uses a single string as the command line. By default, `•SH` applies conventional argument quoting to every item in `𝕩`. With `verbatim⇐1`, `𝕩` must be exactly `⟨program, argString⟩`: `argString` is a single string, which is appended after the quoted program name and a space, without quoting or escaping. This is useful for programs that parse their command line themselves (e.g. `cmd.exe`).

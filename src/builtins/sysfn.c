@@ -1141,6 +1141,7 @@ static i32 sh_core(bool raw, bool verbatim, B x, usz xia, B inObj, u64 iLen, B* 
 
 static i32 sh_core(bool raw, bool verbatim, B x, usz xia, B inObj, u64 iLen, B* s_outp, B* s_errp) {
   // prepare command line
+  if (verbatim && xia!=2) thrM("•SH: 𝕩 must be ⟨program, argString⟩ in verbatim mode");
   TSALLOC(WCHAR, cmdLine, 8);
   SGetU(x)
   for (u64 i = 0; i < xia; i++) {
