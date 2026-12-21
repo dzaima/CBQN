@@ -228,3 +228,8 @@ These `•SH` extensions may change in the future if a different interface is st
 ## `•SH` on Windows
 
 `CreateProcessW()` on Windows uses a single string as the command line. By default, `•SH` applies conventional argument quoting to every item in `𝕩`. With `verbatim⇐1`, `𝕩` must be exactly `⟨program, argString⟩`: `argString` is a single string, which is appended after the quoted program name and a space, without quoting or escaping. This is useful for programs that parse their command line themselves (e.g. `cmd.exe`).
+
+The first item of `𝕩` is the program name. It is resolved following these rules:
+
+- If it contains a path separator (`\` or `/`), it's passed to `CreateProcessW()` as-is.
+- Otherwise, it's searched for in the directories indicated by the env var `PATH`. If the program name does not contain an extension (i.e. it contains no `.`), `.exe` is appended.

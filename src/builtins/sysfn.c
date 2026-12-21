@@ -1154,15 +1154,35 @@ static i32 sh_core(bool raw, bool verbatim, B x, usz xia, B inObj, u64 iLen, B* 
     toUTF16(c, arg);
     arg[argLen] = 0;
 
+    if (winWstrHasNull(arg, argLen)) { TSFREE(cmdLine); TFREE(arg); thrM("•SH: 𝕩 must not contain null characters"); }
+
     if (i == 0) {
       // the program name
       if (argLen==0) { TSFREE(cmdLine); TFREE(arg); thrM("•SH: Program name must not be empty"); }
       if (NULL!=wcschr(arg, L'\"')) { TSFREE(cmdLine); TFREE(arg); thrM("•SH: Program name must not contain quotes"); }
       if (arg[argLen-1] == L'\\') { TSFREE(cmdLine); TFREE(arg); thrM("•SH: Program name must not end with a backslash"); }
-    
+
+      WCHAR* prog = NULL;
+      u64 progLen = 0;
+      bool bareName = !winHasPathSep(arg);
+      if (bareName) {
+        // if the program name is a bare name (without any path separators), we need to search for it in the PATH
+        // if the program name has no extension, append .exe
+        const WCHAR* ext = (NULL==wcsrchr(arg, L'.')) ? L".exe" : L"";
+        prog = winResolveNameInPath(arg, argLen, ext);
+        if (prog==NULL) { TSFREE(cmdLine); TFREE(arg); thrF("•SH: Failed to resolve program \"%R\"", c); }
+        progLen = wcslen(prog);
+      } else {
+        // if the program name contains a path separator, use it as-is
+        prog = arg;
+        progLen = argLen;
+      }
+
       TSADD(cmdLine, L'\"');
-      TSADDA(cmdLine, arg, argLen);
+      TSADDA(cmdLine, prog, progLen);
       TSADD(cmdLine, L'\"');
+
+      if (bareName) { free(prog); }
     } else {
       TSADD(cmdLine, L' ');
 
@@ -1199,7 +1219,6 @@ static i32 sh_core(bool raw, bool verbatim, B x, usz xia, B inObj, u64 iLen, B* 
 
     TFREE(arg);
   }
-  if (winWstrHasNull(cmdLine, TSSIZE(cmdLine))) { TSFREE(cmdLine); thrM("•SH: 𝕩 must not contain null characters"); }
   TSADD(cmdLine, L'\0');
 
   // allocate stdin
