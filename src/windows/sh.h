@@ -264,3 +264,24 @@ static WCHAR* winWstrDup(const WCHAR* str, u64 len) {
   dup[len] = L'\0';
   return dup;
 }
+
+static bool winIsBatchFile(const WCHAR* path, u64 len) {
+  if (len < 4) { return false; }
+  const WCHAR* ext = path + len - 4;
+  return _wcsnicmp_l(ext, L".bat", 4, NULL) == 0 || _wcsnicmp_l(ext, L".cmd", 4, NULL) == 0;
+}
+
+static WCHAR* winGetSystemDirectory(void) {
+  UINT uSize = 260;
+  WCHAR* buffer = NULL;
+  while (1) {
+    WCHAR* newBuffer = realloc(buffer, uSize * sizeof(WCHAR));
+    if (newBuffer == NULL) { free(buffer); thrOOM(); }
+    buffer = newBuffer;
+    UINT uLength = GetSystemDirectoryW(buffer, uSize);
+    if (uLength == 0) { free(buffer); buffer = NULL; break; }
+    if (uLength < uSize) { break; }
+    uSize = uLength;
+  }
+  return buffer;
+}
