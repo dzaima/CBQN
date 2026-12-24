@@ -82,3 +82,20 @@ f←•BQN "•file.At" ⋄ F¨ "C:/foo/bar"‿"\\"‿"//foo/bar/baz" %% "C:/foo
 %USE rmdir ⋄ Rmdir "testdirNested" %% 0
 ¯22↑•file.Createdir "testdirNested" %% "\testDir\testdirNested"
 ¯8↑•file.RealPath "testdirNested/.././" %% "\testDir"
+
+# •SH
+!"•SH: Program name must not be empty" % •SH ⟨""⟩
+!"•SH: Program name must not contain quotes" % •SH ⟨"foo""bar"⟩
+!"•SH: Program name must not end with a backslash" % •SH ⟨"foo\"⟩
+!"•SH: Program name must not end with a dot" % •SH ⟨"foo.."⟩
+!"•SH: Program name must not end with a space" % •SH ⟨"foo ."⟩
+!"•SH: Program name must not end with a dot" % •SH ⟨".\foo."⟩
+
+%DEF batch Batch ← {p←⊑𝕩 ⋄ p •FLines ⟨"@echo ["∾(@+37)∾"*]", "@exit /b 7"⟩ ⋄ r←𝕨 •SH •file.At⌾⊑ 𝕩 ⋄ ! •file.Remove p ⋄ r}
+%USE batch ⋄ Batch ⟨"sh test.CmD", "", "foo bar", "a&b", "!PATH!"⟩ %% ⟨7, "["""" ""foo bar"" ""a&b"" ""!PATH!""]"∾@+13‿10, ""⟩
+%USE batch ⋄ Batch ⟨"sh test.bAt", "a""b", "C:\foo bar\"⟩ %% ⟨7, "[""a""""b"" ""C:\foo bar\\""]"∾@+13‿10, ""⟩
+%USE batch ⋄ {verbatim⇐1} Batch ⟨"sh test.cmd", "one two three"⟩ %% ⟨7, "[one two three]"∾@+13‿10, ""⟩
+
+!"•SH: Batch command line must not contain @+37 due to cmd.exe restrictions" % •SH ⟨".\test.Cmd", "100"∾@+37⟩
+!"•SH: Batch command line must not contain @+13 due to cmd.exe restrictions" % •SH ⟨".\test.BAT", "a"∾(@+13)∾"b"⟩
+!"•SH: Batch command line must not contain @+10 due to cmd.exe restrictions" % •SH ⟨".\test.cmD", "a"∾(@+10)∾"b"⟩
