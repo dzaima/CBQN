@@ -58,7 +58,7 @@ static unsigned int __stdcall winThreadRead(void* arg0) {
   return dwResult;
 }
 
-static DWORD winCmd(WCHAR* cmdLine,
+static DWORD winCmd(WCHAR* appName, WCHAR* cmdLine,
   u64 iLen, char* iBuf,
   DWORD* code,
   u64* oLen, char** oBuf,
@@ -96,7 +96,7 @@ static DWORD winCmd(WCHAR* cmdLine,
   ZeroMemory(&pi, sizeof(PROCESS_INFORMATION));
 
   // Create the child process
-  BOOL bSuccess = CreateProcessW(NULL, cmdLine, NULL, NULL, TRUE, 0, NULL, NULL, &si, &pi);
+  BOOL bSuccess = CreateProcessW(appName, cmdLine, NULL, NULL, TRUE, 0, NULL, NULL, &si, &pi);
   if (!bSuccess) { return GetLastError(); }
 
   // Close the unneeded handles
@@ -178,8 +178,7 @@ static bool winHasPathSep(const WCHAR* path) {
 static WCHAR* winJoinPath(const WCHAR* dir, u64 dirLen, const WCHAR* name, u64 nameLen,
   const WCHAR* ext, u64 extLen) {
   u64 totalLen = dirLen + 1 + nameLen + extLen;
-  WCHAR* result = malloc((totalLen + 1) * sizeof(WCHAR));
-  if (!result) thrOOM();
+  WCHAR* result = TALLOCP(WCHAR, totalLen + 1);
   memcpy(result, dir, dirLen * sizeof(WCHAR));
   result[dirLen] = L'\\';
   memcpy(result + dirLen + 1, name, nameLen * sizeof(WCHAR));
@@ -194,7 +193,7 @@ static bool winFileExists(const WCHAR* path) {
 }
 
 static WCHAR* winGetEnvVar(const WCHAR* name) {
-  DWORD dwSize = 1024;
+  DWORD dwSize = 2048;
   WCHAR* buffer = NULL;
   while (1) {
     WCHAR* newBuffer = realloc(buffer, dwSize * sizeof(WCHAR));
@@ -252,9 +251,16 @@ static WCHAR* winResolveNameInPath(const WCHAR* name, u64 nameLen, const WCHAR* 
       resolved = candidate;
       break;
     }
-    free(candidate);
+    TFREE(candidate);
   }
 
   free(pathEnv);
   return resolved;
+}
+
+static WCHAR* winWstrDup(const WCHAR* str, u64 len) {
+  WCHAR* dup = TALLOCP(WCHAR, len+1);
+  memcpy(dup, str, len * sizeof(WCHAR));
+  dup[len] = L'\0';
+  return dup;
 }

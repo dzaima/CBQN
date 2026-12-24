@@ -1144,45 +1144,48 @@ static i32 sh_core(bool raw, bool verbatim, B x, usz xia, B inObj, u64 iLen, B* 
 static i32 sh_core(bool raw, bool verbatim, B x, usz xia, B inObj, u64 iLen, B* s_outp, B* s_errp) {
   // prepare command line
   if (verbatim && xia!=2) thrM("•SH: 𝕩 must be ⟨program, argString⟩ in verbatim mode");
+  WCHAR* appName = NULL;
   TSALLOC(WCHAR, cmdLine, 8);
+#define FREE_CMD do { TSFREE(cmdLine); if (appName) { TFREE(appName); } } while(0)
   SGetU(x)
   for (u64 i = 0; i < xia; i++) {
     B c = GetU(x, i);
-    if (isAtm(c) || RNK(c)!=1) { TSFREE(cmdLine); thrM("•SH: 𝕩 must be a list of strings"); }
+    if (isAtm(c) || RNK(c)!=1) { FREE_CMD; thrM("•SH: 𝕩 must be a list of strings"); }
     u64 argLen = utf16lenB(c);
     TALLOC(WCHAR, arg, argLen+1);
     toUTF16(c, arg);
     arg[argLen] = 0;
 
-    if (winWstrHasNull(arg, argLen)) { TSFREE(cmdLine); TFREE(arg); thrM("•SH: 𝕩 must not contain null characters"); }
+    if (winWstrHasNull(arg, argLen)) { FREE_CMD; TFREE(arg); thrM("•SH: 𝕩 must not contain null characters"); }
 
     if (i == 0) {
       // the program name
-      if (argLen==0) { TSFREE(cmdLine); TFREE(arg); thrM("•SH: Program name must not be empty"); }
-      if (NULL!=wcschr(arg, L'\"')) { TSFREE(cmdLine); TFREE(arg); thrM("•SH: Program name must not contain quotes"); }
-      if (arg[argLen-1] == L'\\') { TSFREE(cmdLine); TFREE(arg); thrM("•SH: Program name must not end with a backslash"); }
-
-      WCHAR* prog = NULL;
-      u64 progLen = 0;
       bool bareName = !winHasPathSep(arg);
+      if (bareName && argLen > 0 && arg[argLen-1] == L'.') { argLen--; }
+      if (argLen==0) { FREE_CMD; TFREE(arg); thrM("•SH: Program name must not be empty"); }
+      if (NULL!=wcschr(arg, L'\"')) { FREE_CMD; TFREE(arg); thrM("•SH: Program name must not contain quotes"); }
+      if (arg[argLen-1] == L'\\') { FREE_CMD; TFREE(arg); thrM("•SH: Program name must not end with a backslash"); }
+      if (arg[argLen-1] == L' ') { FREE_CMD; TFREE(arg); thrM("•SH: Program name must not end with a space"); }
+      if (arg[argLen-1] == L'.') { FREE_CMD; TFREE(arg); thrM("•SH: Program name must not end with a dot"); }
+
       if (bareName) {
         // if the program name is a bare name (without any path separators), we need to search for it in the PATH
         // if the program name has no extension, append .exe
+        // the trailing dot would still be recognized by wcsrchr, which is the intended behavior
         const WCHAR* ext = (NULL==wcsrchr(arg, L'.')) ? L".exe" : L"";
-        prog = winResolveNameInPath(arg, argLen, ext);
-        if (prog==NULL) { TSFREE(cmdLine); TFREE(arg); thrF("•SH: Failed to resolve program \"%R\"", c); }
-        progLen = wcslen(prog);
-      } else {
-        // if the program name contains a path separator, use it as-is
-        prog = arg;
-        progLen = argLen;
+        WCHAR* prog = winResolveNameInPath(arg, argLen, ext);
+        TFREE(arg);
+        if (prog==NULL) { TSFREE(cmdLine); thrF("•SH: Failed to resolve program \"%R\"", c); }
+        // from now on, `arg` points to the resolved program path
+        arg = prog;
+        argLen = wcslen(prog);
       }
 
-      TSADD(cmdLine, L'\"');
-      TSADDA(cmdLine, prog, progLen);
-      TSADD(cmdLine, L'\"');
+      appName = winWstrDup(arg, argLen);
 
-      if (bareName) { free(prog); }
+      TSADD(cmdLine, L'\"');
+      TSADDA(cmdLine, arg, argLen);
+      TSADD(cmdLine, L'\"');
     } else {
       TSADD(cmdLine, L' ');
 
@@ -1238,9 +1241,10 @@ static i32 sh_core(bool raw, bool verbatim, B x, usz xia, B inObj, u64 iLen, B* 
   DWORD code = -1;
   u64 oLen = 0; char* oBuf;
   u64 eLen = 0; char* eBuf;
-  DWORD dwResult = winCmd(cmdLine, iLen, iBuf, &code, &oLen, &oBuf, &eLen, &eBuf);
+  DWORD dwResult = winCmd(appName, cmdLine, iLen, iBuf, &code, &oLen, &oBuf, &eLen, &eBuf);
   if (iLen>0) { if (raw) free_chars(iBufRaw); else TFREE(iBuf); }  // FREE_INPUT
-  TSFREE(cmdLine);
+  FREE_CMD;
+#undef FREE_CMD
   if (dwResult != ERROR_SUCCESS) {
     thrF("•SH: Failed to run command: %S", winErrorEx(dwResult));
   }
