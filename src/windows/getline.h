@@ -1,3 +1,4 @@
+#pragma once
 #ifndef GETLINE_H
 #define GETLINE_H
 

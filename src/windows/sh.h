@@ -1,3 +1,5 @@
+#include "core.h"
+#include "utils/talloc.h"
 #include <windows.h>
 #include <process.h>
 

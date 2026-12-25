@@ -1,3 +1,5 @@
+#pragma once
+#include "core.h"
 #include <windows.h>
 
 // memory is allocated and should be freed with LocalFree()
