@@ -3,6 +3,7 @@
 #include "utils/file.h"
 #include "utils/wyhash.h"
 #include "utils/time.h"
+#include "utils/calls.h"
 #include "builtins.h"
 #include "core/ns.h"
 #include "utils/nfns.h"
@@ -1023,7 +1024,8 @@ static i32 sh_core(bool raw, bool verbatim, B x, usz xia, B inObj, u64 iLen, B* 
   for (u64 i = 0; i < xia; i++) {
     B c = GetU(x, i);
     if (isAtm(c) || RNK(c)!=1) thrM("•SH: 𝕩 must be a list of strings");
-    u64 len = utf8lenB(c);
+    u64 len = utf8lenB(c); // incl. checking that it's all characters
+    if (indexOfOne(c, m_c32(0)) != IA(c)) thrM("•SH: 𝕩 must not contain null characters");
     TALLOC(char, cstr, len+1);
     toUTF8(c, cstr);
     cstr[len] = 0;
@@ -1152,12 +1154,11 @@ static i32 sh_core(bool raw, bool verbatim, B x, usz xia, B inObj, u64 iLen, B* 
   for (u64 i = 0; i < xia; i++) {
     B c = GetU(x, i);
     if (isAtm(c) || RNK(c)!=1) { FREE_CMD; thrM("•SH: 𝕩 must be a list of strings"); }
-    u64 argLen = utf16lenB(c);
+    u64 argLen = utf16lenB(c); // incl. checking that it's all characters
+    if (indexOfOne(c, m_c32(0)) != IA(c)) { FREE_CMD; thrM("•SH: 𝕩 must not contain null characters"); }
     TALLOC(WCHAR, arg, argLen+1);
     toUTF16(c, arg);
     arg[argLen] = 0;
-
-    if (winWstrHasNull(arg, argLen)) { FREE_CMD; TFREE(arg); thrM("•SH: 𝕩 must not contain null characters"); }
 
     if (i == 0) {
       // the program name

@@ -164,13 +164,6 @@ error:
 
 // helper functions
 
-static bool winWstrHasNull(const WCHAR* str, u64 len) {
-  for (u64 i = 0; i < len; ++i) {
-    if (str[i] == L'\0') return true;
-  }
-  return false;
-}
-
 static bool winHasPathSep(const WCHAR* path) {
   const WCHAR* sep1 = wcsrchr(path, L'\\');
   const WCHAR* sep2 = wcsrchr(path, L'/');

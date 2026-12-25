@@ -84,12 +84,18 @@ f←•BQN "•file.At" ⋄ F¨ "C:/foo/bar"‿"\\"‿"//foo/bar/baz" %% "C:/foo
 ¯8↑•file.RealPath "testdirNested/.././" %% "\testDir"
 
 # •SH
+!"•SH: Failed to resolve program ""this program should hopefully not exist in PATH""" % •SH ⟨"this program should hopefully not exist in PATH"⟩
+!"Expected character" % •SH ⟨"sort", 'a'‿@‿2⟩
+!"•SH: 𝕩 must not contain null characters" % •SH ⟨"foo"∾@⟩
+!"•SH: 𝕩 must not contain null characters" % •SH ⟨"sort", "123"∾@⟩
 !"•SH: Program name must not be empty" % •SH ⟨""⟩
 !"•SH: Program name must not contain quotes" % •SH ⟨"foo""bar"⟩
 !"•SH: Program name must not end with a backslash" % •SH ⟨"foo\"⟩
 !"•SH: Program name must not end with a dot" % •SH ⟨"foo.."⟩
 !"•SH: Program name must not end with a space" % •SH ⟨"foo ."⟩
 !"•SH: Program name must not end with a dot" % •SH ⟨".\foo."⟩
+!"•SH: 𝕩 must be ⟨program, argString⟩ in verbatim mode" % {verbatim⇐1} •SH ⟨"foo"⟩
+!"•SH: 𝕩 must be ⟨program, argString⟩ in verbatim mode" % {verbatim⇐1} •SH ⟨"foo", "bar", "baz"⟩
 
 %DEF batch Batch ← {p←⊑𝕩 ⋄ p •FLines ⟨"@echo ["∾(@+37)∾"*]", "@exit /b 7"⟩ ⋄ r←𝕨 •SH •file.At⌾⊑ 𝕩 ⋄ ! •file.Remove p ⋄ r}
 %USE batch ⋄ Batch ⟨"sh test.CmD", "", "foo bar", "a&b", "!PATH!"⟩ %% ⟨7, "["""" ""foo bar"" ""a&b"" ""!PATH!""]"∾@+13‿10, ""⟩
