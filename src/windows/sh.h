@@ -1,3 +1,5 @@
+#include "core.h"
+#include "utils/talloc.h"
 #include <windows.h>
 #include <process.h>
 
@@ -58,7 +60,7 @@ static unsigned int __stdcall winThreadRead(void* arg0) {
   return dwResult;
 }
 
-static DWORD winCmd(WCHAR* cmdLine,
+static DWORD winCmd(WCHAR* appName, WCHAR* cmdLine,
   u64 iLen, char* iBuf,
   DWORD* code,
   u64* oLen, char** oBuf,
@@ -96,7 +98,7 @@ static DWORD winCmd(WCHAR* cmdLine,
   ZeroMemory(&pi, sizeof(PROCESS_INFORMATION));
 
   // Create the child process
-  BOOL bSuccess = CreateProcessW(NULL, cmdLine, NULL, NULL, TRUE, 0, NULL, NULL, &si, &pi);
+  BOOL bSuccess = CreateProcessW(appName, cmdLine, NULL, NULL, TRUE, 0, NULL, NULL, &si, &pi);
   if (!bSuccess) { return GetLastError(); }
 
   // Close the unneeded handles
@@ -162,9 +164,119 @@ error:
 
 // helper functions
 
-static bool winWstrHasNull(const WCHAR* str, u64 len) {
-  for (u64 i = 0; i < len; ++i) {
-    if (str[i] == L'\0') return true;
+static bool winHasPathSep(const WCHAR* path) {
+  const WCHAR* sep1 = wcsrchr(path, L'\\');
+  const WCHAR* sep2 = wcsrchr(path, L'/');
+  return sep1 != NULL || sep2 != NULL;
+}
+
+static WCHAR* winJoinPath(const WCHAR* dir, u64 dirLen, const WCHAR* name, u64 nameLen,
+  const WCHAR* ext, u64 extLen) {
+  u64 totalLen = dirLen + 1 + nameLen + extLen;
+  WCHAR* result = TALLOCP(WCHAR, totalLen + 1);
+  memcpy(result, dir, dirLen * sizeof(WCHAR));
+  result[dirLen] = L'\\';
+  memcpy(result + dirLen + 1, name, nameLen * sizeof(WCHAR));
+  memcpy(result + dirLen + 1 + nameLen, ext, extLen * sizeof(WCHAR));
+  result[totalLen] = L'\0';
+  return result;
+}
+
+static bool winFileExists(const WCHAR* path) {
+  DWORD attrs = GetFileAttributesW(path);
+  return attrs != INVALID_FILE_ATTRIBUTES && (attrs & FILE_ATTRIBUTE_DIRECTORY) == 0;
+}
+
+static WCHAR* winGetEnvVar(const WCHAR* name) {
+  DWORD dwSize = 2048;
+  WCHAR* buffer = NULL;
+  while (1) {
+    WCHAR* newBuffer = realloc(buffer, dwSize * sizeof(WCHAR));
+    if (newBuffer == NULL) { free(buffer); thrOOM(); }
+    buffer = newBuffer;
+    DWORD dwLength = GetEnvironmentVariableW(name, buffer, dwSize);
+    if (dwLength == 0) { free(buffer); buffer = NULL; break; }
+    if (dwLength < dwSize) { break; }
+    dwSize = dwLength;
   }
-  return false;
+  return buffer;
+}
+
+struct WinWstrView {
+  WCHAR* ptr;
+  u64 len;
+};
+
+// splits a PATH-style list on ';'
+// a double quote toggles quoting, inside which ';' is not a separator
+// the quotes themselves are dropped (this modifies the input in place)
+static bool winNextPathEntry(WCHAR* input, u64 inputLen, u64* cursor, struct WinWstrView* entry) {
+  if (*cursor >= inputLen) { return false; }
+  u64 start = *cursor, r = start, w = start;
+  bool quoted = false;
+  for (; r < inputLen; r++) {
+    WCHAR c = input[r];
+    if (c == L'\"') { quoted = !quoted; continue; }
+    if (c == L';' && !quoted) { break; }
+    input[w++] = c;
+  }
+  // trim trailing path separators
+  while (w > start && (input[w-1] == L'\\' || input[w-1] == L'/')) { w--; }
+  entry->ptr = input + start;
+  entry->len = w - start;
+  *cursor = r + 1;
+  return true;
+}
+
+static WCHAR* winResolveNameInPath(const WCHAR* name, u64 nameLen, const WCHAR* ext) {
+  WCHAR* pathEnv = winGetEnvVar(L"PATH");
+  // cannot find PATH env variable
+  if (pathEnv == NULL) { return NULL; }
+
+  WCHAR* resolved = NULL;
+  u64 cursor = 0;
+  u64 pathEnvLen = wcslen(pathEnv);
+  u64 extLen = wcslen(ext);
+  struct WinWstrView dir;
+  while (winNextPathEntry(pathEnv, pathEnvLen, &cursor, &dir)) {
+    if (dir.len == 0) { continue; }
+
+    WCHAR* candidate = winJoinPath(dir.ptr, dir.len, name, nameLen, ext, extLen);
+    if (winFileExists(candidate)) {
+      resolved = candidate;
+      break;
+    }
+    TFREE(candidate);
+  }
+
+  free(pathEnv);
+  return resolved;
+}
+
+static WCHAR* winWstrDup(const WCHAR* str, u64 len) {
+  WCHAR* dup = TALLOCP(WCHAR, len+1);
+  memcpy(dup, str, len * sizeof(WCHAR));
+  dup[len] = L'\0';
+  return dup;
+}
+
+static bool winIsBatchFile(const WCHAR* path, u64 len) {
+  if (len < 4) { return false; }
+  const WCHAR* ext = path + len - 4;
+  return _wcsnicmp_l(ext, L".bat", 4, NULL) == 0 || _wcsnicmp_l(ext, L".cmd", 4, NULL) == 0;
+}
+
+static WCHAR* winGetSystemDirectory(void) {
+  UINT uSize = 260;
+  WCHAR* buffer = NULL;
+  while (1) {
+    WCHAR* newBuffer = realloc(buffer, uSize * sizeof(WCHAR));
+    if (newBuffer == NULL) { free(buffer); thrOOM(); }
+    buffer = newBuffer;
+    UINT uLength = GetSystemDirectoryW(buffer, uSize);
+    if (uLength == 0) { free(buffer); buffer = NULL; break; }
+    if (uLength < uSize) { break; }
+    uSize = uLength;
+  }
+  return buffer;
 }
