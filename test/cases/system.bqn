@@ -315,6 +315,8 @@ a←1↓@∾↕3 ⋄ •ParseFloat⎊"err" a ⋄ ⟨/⁼ a, ⍷ ⟨1, a, ↕3⟩
 •Fmt 123 %% "123"
 
 # •SH
+!"•SH: 𝕩 must not contain null characters" % •SH ⟨"foo"∾@⟩
+!"•SH: 𝕩 must not contain null characters" % •SH ⟨"sort", "123"∾@⟩
 •SH⟨"true"⟩ %% 0‿⟨⟩‿⟨⟩
 •SH⟨"false"⟩ %% 1‿⟨⟩‿⟨⟩
 {stdin⇐"𝕩"∾@+↕256} •SH⟨"cat"⟩ %% ⟨0, "𝕩"∾@+↕256, ""⟩

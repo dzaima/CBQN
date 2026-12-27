@@ -3,6 +3,7 @@
 #include "utils/file.h"
 #include "utils/wyhash.h"
 #include "utils/time.h"
+#include "utils/calls.h"
 #include "builtins.h"
 #include "core/ns.h"
 #include "utils/nfns.h"
@@ -1023,7 +1024,8 @@ static i32 sh_core(bool raw, bool verbatim, B x, usz xia, B inObj, u64 iLen, B* 
   for (u64 i = 0; i < xia; i++) {
     B c = GetU(x, i);
     if (isAtm(c) || RNK(c)!=1) thrM("•SH: 𝕩 must be a list of strings");
-    u64 len = utf8lenB(c);
+    u64 len = utf8lenB(c); // incl. checking that it's all characters
+    if (indexOfOne(c, m_c32(0)) != IA(c)) thrM("•SH: 𝕩 must not contain null characters");
     TALLOC(char, cstr, len+1);
     toUTF8(c, cstr);
     cstr[len] = 0;
@@ -1144,22 +1146,68 @@ static i32 sh_core(bool raw, bool verbatim, B x, usz xia, B inObj, u64 iLen, B* 
 static i32 sh_core(bool raw, bool verbatim, B x, usz xia, B inObj, u64 iLen, B* s_outp, B* s_errp) {
   // prepare command line
   if (verbatim && xia!=2) thrM("•SH: 𝕩 must be ⟨program, argString⟩ in verbatim mode");
+  bool viaCmdExe = false;
+  WCHAR* appName = NULL;
   TSALLOC(WCHAR, cmdLine, 8);
+#define FREE_CMD do { TSFREE(cmdLine); if (appName) { TFREE(appName); } } while(0)
   SGetU(x)
   for (u64 i = 0; i < xia; i++) {
     B c = GetU(x, i);
-    if (isAtm(c) || RNK(c)!=1) { TSFREE(cmdLine); thrM("•SH: 𝕩 must be a list of strings"); }
-    u64 argLen = utf16lenB(c);
+    if (isAtm(c) || RNK(c)!=1) { FREE_CMD; thrM("•SH: 𝕩 must be a list of strings"); }
+    u64 argLen = utf16lenB(c); // incl. checking that it's all characters
+    if (indexOfOne(c, m_c32(0)) != IA(c)) { FREE_CMD; thrM("•SH: 𝕩 must not contain null characters"); }
     TALLOC(WCHAR, arg, argLen+1);
     toUTF16(c, arg);
     arg[argLen] = 0;
 
     if (i == 0) {
       // the program name
-      if (argLen==0) { TSFREE(cmdLine); TFREE(arg); thrM("•SH: Program name must not be empty"); }
-      if (NULL!=wcschr(arg, L'\"')) { TSFREE(cmdLine); TFREE(arg); thrM("•SH: Program name must not contain quotes"); }
-      if (arg[argLen-1] == L'\\') { TSFREE(cmdLine); TFREE(arg); thrM("•SH: Program name must not end with a backslash"); }
-    
+      bool bareName = !winHasPathSep(arg);
+      if (bareName && argLen > 0 && arg[argLen-1] == L'.') { argLen--; }
+      if (argLen==0) { FREE_CMD; TFREE(arg); thrM("•SH: Program name must not be empty"); }
+      if (NULL!=wcschr(arg, L'\"')) { FREE_CMD; TFREE(arg); thrM("•SH: Program name must not contain quotes"); }
+      if (arg[argLen-1] == L'\\') { FREE_CMD; TFREE(arg); thrM("•SH: Program name must not end with a backslash"); }
+      if (arg[argLen-1] == L' ') { FREE_CMD; TFREE(arg); thrM("•SH: Program name must not end with a space"); }
+      if (arg[argLen-1] == L'.') { FREE_CMD; TFREE(arg); thrM("•SH: Program name must not end with a dot"); }
+
+      if (bareName) {
+        // if the program name is a bare name (without any path separators), we need to search for it in the PATH
+        // if the program name has no extension, append .exe
+        // the trailing dot would still be recognized by wcsrchr, which is the intended behavior
+        const WCHAR* ext = (NULL==wcsrchr(arg, L'.')) ? L".exe" : L"";
+        WCHAR* prog = winResolveNameInPath(arg, argLen, ext);
+        TFREE(arg);
+        if (prog==NULL) { TSFREE(cmdLine); thrF("•SH: Failed to resolve program \"%R\"", c); }
+        // from now on, `arg` points to the resolved program path
+        arg = prog;
+        argLen = wcslen(prog);
+      }
+
+      if (winIsBatchFile(arg, argLen)) {
+        viaCmdExe = !verbatim;
+        // appName should be NULL
+      } else {
+        appName = winWstrDup(arg, argLen);
+      }
+
+      if (viaCmdExe) {
+        // invoke cmd.exe with sane defaults:
+        // "<system directory>\cmd.exe" /d /e:on /v:off /s /c ""<program>" args ..."
+        // /d     - skips AutoRun commands
+        // /e:on  - enables command extensions
+        // /v:off - disables delayed variable expansion, allowing args to contain `!`
+        // /s /c  - strip the outermost pair of quotes
+        WCHAR customCmdLine[] = L"\\cmd.exe\" /d /e:on /v:off /s /c \"";
+        u64 customCmdLineLen = sizeof(customCmdLine) / sizeof(WCHAR) - 1;
+
+        WCHAR* sysDir = winGetSystemDirectory();
+        if (sysDir == NULL) { FREE_CMD; TFREE(arg); thrF("•SH: Failed to get system directory"); }
+        TSADD(cmdLine, L'\"');
+        TSADDA(cmdLine, sysDir, wcslen(sysDir));
+        TSADDA(cmdLine, customCmdLine, customCmdLineLen);
+        free(sysDir);
+      }
+
       TSADD(cmdLine, L'\"');
       TSADDA(cmdLine, arg, argLen);
       TSADD(cmdLine, L'\"');
@@ -1172,7 +1220,7 @@ static i32 sh_core(bool raw, bool verbatim, B x, usz xia, B inObj, u64 iLen, B* 
         // https://learn.microsoft.com/en-gb/archive/blogs/twistylittlepassagesallalike/everyone-quotes-command-line-arguments-the-wrong-way
         u64 backslashes = 0;
         // quote if empty string, or contains whitespace or quotes
-        bool quote = argLen==0 || NULL!=wcspbrk(arg, L" \t\n\v\"");
+        bool quote = argLen==0 || NULL!=wcspbrk(arg, L" \t\n\v\f\r\"") || (viaCmdExe && NULL!=wcspbrk(arg, L"<>&|()[]{}^=;%!'+,`~"));
         if (quote) { TSADD(cmdLine, L'\"'); }
         for (u64 j = 0; j < argLen; ++j) {
           WCHAR x = arg[j];
@@ -1183,7 +1231,7 @@ static i32 sh_core(bool raw, bool verbatim, B x, usz xia, B inObj, u64 iLen, B* 
             if (x==L'\"') {
               // every backslash before a quote needs to be escaped
               for (u64 k = 0; k < backslashes; ++k) { TSADD(cmdLine, L'\\'); }
-              TSADD(cmdLine, L'\\'); // escape quote
+              TSADD(cmdLine, viaCmdExe ? L'\"' : L'\\'); // escape quote
             }
             backslashes = 0;
           }
@@ -1199,8 +1247,17 @@ static i32 sh_core(bool raw, bool verbatim, B x, usz xia, B inObj, u64 iLen, B* 
 
     TFREE(arg);
   }
-  if (winWstrHasNull(cmdLine, TSSIZE(cmdLine))) { TSFREE(cmdLine); thrM("•SH: 𝕩 must not contain null characters"); }
+  if (viaCmdExe) { TSADD(cmdLine, L'\"'); } // close the command string
   TSADD(cmdLine, L'\0');
+
+  if (viaCmdExe) {
+    WCHAR* loc = wcspbrk(cmdLine, L"%\n\r");
+    if (loc != NULL) {
+      u32 n = *loc;
+      FREE_CMD;
+      thrF("•SH: Batch command line must not contain @+%ui due to cmd.exe restrictions", n);
+    }
+  }
 
   // allocate stdin
   char* iBuf;
@@ -1219,9 +1276,10 @@ static i32 sh_core(bool raw, bool verbatim, B x, usz xia, B inObj, u64 iLen, B* 
   DWORD code = -1;
   u64 oLen = 0; char* oBuf;
   u64 eLen = 0; char* eBuf;
-  DWORD dwResult = winCmd(cmdLine, iLen, iBuf, &code, &oLen, &oBuf, &eLen, &eBuf);
+  DWORD dwResult = winCmd(appName, cmdLine, iLen, iBuf, &code, &oLen, &oBuf, &eLen, &eBuf);
   if (iLen>0) { if (raw) free_chars(iBufRaw); else TFREE(iBuf); }  // FREE_INPUT
-  TSFREE(cmdLine);
+  FREE_CMD;
+#undef FREE_CMD
   if (dwResult != ERROR_SUCCESS) {
     thrF("•SH: Failed to run command: %S", winErrorEx(dwResult));
   }

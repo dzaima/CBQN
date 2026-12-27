@@ -228,3 +228,12 @@ These `•SH` extensions may change in the future if a different interface is st
 ## `•SH` on Windows
 
 `CreateProcessW()` on Windows uses a single string as the command line. By default, `•SH` applies conventional argument quoting to every item in `𝕩`. With `verbatim⇐1`, `𝕩` must be exactly `⟨program, argString⟩`: `argString` is a single string, which is appended after the quoted program name and a space, without quoting or escaping. This is useful for programs that parse their command line themselves (e.g. `cmd.exe`).
+
+The first item of `𝕩` is the program name. `•SH` resolves it the same way with or without `verbatim⇐1`:
+
+- If the name contains `\` or `/`, `•SH` uses the given path without searching `PATH` or adding an extension.
+- Otherwise, it is a bare name. `•SH` searches the directories in `PATH` in order and uses the first matching file. `•SH` appends `.exe` if the name contains no dot. A single trailing dot suppresses this and is removed before lookup. For example, `"foo"` looks for `foo.exe`, `"foo."` looks for `foo`, and `"foo.com"` looks for `foo.com`. `•SH` doesn't recognize `PATHEXT`.
+
+After removing any trailing dot from a bare name, the program name must not be empty, must not contain `"`, and must not end in a dot, space, or backslash. No item of `𝕩` may contain a null character.
+
+If the program name ends with `.bat` or `.cmd`, it is a batch file. Unless `verbatim⇐1` is specified, `•SH` applies special quoting for `cmd.exe` and rejects percent signs (`'%'`), carriage returns (`@+13`), and line feeds (`@+10`) anywhere in the command line.

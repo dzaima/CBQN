@@ -1,7 +1,9 @@
+#pragma once
+#include "core.h"
 #include "utils/talloc.h"
 #include <windows.h>
 
-static u64 utf16lenB(B x) { // doesn't consume
+static u64 utf16lenB(B x) { // doesn't consume; assumes that x is an array, but checks and errors if it contains non-characters
   assert(isArr(x));
   SGetU(x)
   usz ia = IA(x);
